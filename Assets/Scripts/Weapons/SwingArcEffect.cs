@@ -11,7 +11,7 @@ namespace JohnCross
         const int Segments = 24;
 
         [SerializeField] float innerRadius = 0.35f;
-        [SerializeField] float fadeDuration = 0.15f;
+        [SerializeField] float fadeDuration = 0.1f;
         [SerializeField, Range(0f, 1f)] float maxAlpha = 0.75f;
 
         Mesh _mesh;
