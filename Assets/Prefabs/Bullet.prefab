@@ -181,7 +181,4 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::JohnCross.Bullet
   ShowTopMostFoldoutHeaderGroup: 1
-  speed: 18
-  lifetime: 1.5
   hitRadius: 0.5
-  damage: 20

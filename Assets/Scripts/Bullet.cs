@@ -4,36 +4,38 @@ using UnityEngine;
 namespace JohnCross
 {
     // Server-simulated projectile; position replicates through a server-authoritative NetworkTransform.
+    // Speed, damage and lifetime come from the weapon that fired it.
     public class Bullet : NetworkBehaviour
     {
-        [SerializeField] float speed = 18f;
-        [SerializeField] float lifetime = 1.5f;
         [SerializeField] float hitRadius = 0.5f;
-        [SerializeField] int damage = 20;
 
-        ulong _shooterId;
+        ulong _shooterObjectId;
         Vector2 _direction;
+        float _speed;
+        int _damage;
         float _despawnAt;
 
         // Server only, before Spawn().
-        public void Init(ulong shooterId, Vector2 direction)
+        public void Init(ulong shooterObjectId, Vector2 direction, float speed, int damage, float lifetime)
         {
-            _shooterId = shooterId;
+            _shooterObjectId = shooterObjectId;
             _direction = direction;
+            _speed = speed;
+            _damage = damage;
+            _despawnAt = Time.time + lifetime;
             transform.up = direction;
         }
 
         public override void OnNetworkSpawn()
         {
             GetComponent<SpriteRenderer>().color = Color.yellow;
-            if (IsServer) _despawnAt = Time.time + lifetime;
         }
 
         void FixedUpdate()
         {
             if (!IsServer || !IsSpawned) return;
 
-            Vector2 pos = (Vector2)transform.position + _direction * (speed * Time.fixedDeltaTime);
+            Vector2 pos = (Vector2)transform.position + _direction * (_speed * Time.fixedDeltaTime);
             transform.position = pos;
 
             if (Time.time >= _despawnAt || !Arena.Contains(pos))
@@ -44,10 +46,10 @@ namespace JohnCross
 
             foreach (var target in Health.All)
             {
-                if (target.OwnerClientId == _shooterId || !target.IsAlive) continue;
+                if (target.NetworkObjectId == _shooterObjectId || !target.IsAlive) continue;
                 if (((Vector2)target.transform.position - pos).sqrMagnitude > hitRadius * hitRadius) continue;
 
-                target.TakeDamage(damage, _shooterId);
+                target.TakeDamage(_damage, _shooterObjectId);
                 NetworkObject.Despawn();
                 return;
             }

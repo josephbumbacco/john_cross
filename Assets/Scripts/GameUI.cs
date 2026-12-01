@@ -60,11 +60,13 @@ namespace JohnCross
             {
                 var health = local.GetComponent<Health>();
                 GUILayout.Label(health.IsAlive ? $"HP {health.Current.Value}/{health.Max}" : "Respawning...", _big);
+                DrawWeapons(local.GetComponent<PlayerInventory>());
             }
 
             GUILayout.Label("Scoreboard");
             foreach (var h in Health.All)
             {
+                if (!h.IsPlayer) continue;
                 string you = local != null && h.OwnerClientId == local.OwnerClientId ? " (you)" : "";
                 GUILayout.Label($"Player {h.OwnerClientId}{you}   K {h.Kills.Value}  D {h.Deaths.Value}");
             }
@@ -72,6 +74,21 @@ namespace JohnCross
             if (_sessions.Session != null)
                 GUILayout.Label($"Join code: {_sessions.Session.Code}");
             if (GUILayout.Button("Leave", GUILayout.Width(100))) _sessions.Leave();
+        }
+
+        void DrawWeapons(PlayerInventory inventory)
+        {
+            var line = new System.Text.StringBuilder();
+            for (int i = 0; i < PlayerInventory.MaxSlots; i++)
+            {
+                string name = i < inventory.Slots.Count ? WeaponDatabase.Get(inventory.Slots[i])?.displayName ?? "?" : "-";
+                line.Append(i == inventory.EquippedIndex ? $"[{i + 1} {name}]  " : $" {i + 1} {name}   ");
+            }
+            GUILayout.Label(line.ToString());
+
+            var pickup = WeaponPickup.Nearest(inventory.transform.position, PlayerInventory.InteractRadius);
+            if (pickup != null && pickup.Weapon != null && !inventory.Has(pickup.WeaponId.Value) && inventory.IsFull)
+                GUILayout.Label($"E: swap for {pickup.Weapon.displayName}");
         }
     }
 }

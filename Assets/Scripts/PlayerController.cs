@@ -1,3 +1,4 @@
+using System.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -5,32 +6,40 @@ using UnityEngine.InputSystem;
 
 namespace JohnCross
 {
-    // Top-down movement and aiming. The owning client moves its own player (owner-authoritative
-    // NetworkTransform) and asks the server to fire.
-    [RequireComponent(typeof(NetworkTransform), typeof(Health))]
+    // Top-down movement, aiming and input. The owning client moves its own player (owner-authoritative
+    // NetworkTransform); attacks and weapon switching go through PlayerCombat / PlayerInventory.
+    // On death the server drops the player's weapons and respawns them with their primary.
+    [RequireComponent(typeof(NetworkTransform), typeof(Health), typeof(PlayerInventory))]
+    [RequireComponent(typeof(PlayerCombat))]
     public class PlayerController : NetworkBehaviour
     {
         public static PlayerController Local { get; private set; }
 
         [SerializeField] float moveSpeed = 7f;
-        [SerializeField] float fireCooldown = 0.2f;
-        [SerializeField] float muzzleOffset = 0.7f;
-        [SerializeField] Bullet bulletPrefab;
+        [SerializeField] float respawnDelay = 2f;
 
         InputAction _move;
         InputAction _fire;
+        InputAction _nextWeapon;
+        InputAction _prevWeapon;
+        InputAction _interact;
         NetworkTransform _netTransform;
-        float _nextFireClient;
-        float _nextFireServer;
+        Health _health;
+        PlayerInventory _inventory;
+        PlayerCombat _combat;
 
         void Awake()
         {
             _netTransform = GetComponent<NetworkTransform>();
+            _health = GetComponent<Health>();
+            _inventory = GetComponent<PlayerInventory>();
+            _combat = GetComponent<PlayerCombat>();
         }
 
         public override void OnNetworkSpawn()
         {
             GetComponent<SpriteRenderer>().color = ColorFor(OwnerClientId);
+            if (IsServer) _health.Died += OnDied;
 
             if (!IsOwner) return;
 
@@ -46,17 +55,25 @@ namespace JohnCross
             _fire = new InputAction("Fire", InputActionType.Button);
             _fire.AddBinding("<Mouse>/leftButton");
             _fire.AddBinding("<Gamepad>/rightTrigger");
-            _move.Enable();
-            _fire.Enable();
+            _nextWeapon = new InputAction("NextWeapon", InputActionType.Button, "<Gamepad>/rightShoulder");
+            _prevWeapon = new InputAction("PrevWeapon", InputActionType.Button, "<Gamepad>/leftShoulder");
+            _interact = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
+            _interact.AddBinding("<Gamepad>/buttonWest");
+            foreach (var action in new[] { _move, _fire, _nextWeapon, _prevWeapon, _interact })
+                action.Enable();
 
             Teleport(Arena.RandomSpawnPoint());
         }
 
         public override void OnNetworkDespawn()
         {
+            if (IsServer) _health.Died -= OnDied;
             if (Local == this) Local = null;
             _move?.Dispose();
             _fire?.Dispose();
+            _nextWeapon?.Dispose();
+            _prevWeapon?.Dispose();
+            _interact?.Dispose();
         }
 
         void Update()
@@ -71,11 +88,27 @@ namespace JohnCross
             if (aim.sqrMagnitude > 0.001f)
                 transform.up = aim;
 
-            if (_fire.IsPressed() && Time.time >= _nextFireClient)
+            if (_fire.IsPressed())
+                _combat.TryAttack(transform.up);
+
+            HandleWeaponSwitching();
+            if (_interact.WasPressedThisFrame())
+                _inventory.InteractRpc();
+        }
+
+        void HandleWeaponSwitching()
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard != null)
             {
-                _nextFireClient = Time.time + fireCooldown;
-                ShootRpc(transform.position, transform.up);
+                if (keyboard.digit1Key.wasPressedThisFrame) _inventory.Select(0);
+                if (keyboard.digit2Key.wasPressedThisFrame) _inventory.Select(1);
+                if (keyboard.digit3Key.wasPressedThisFrame) _inventory.Select(2);
             }
+
+            float scroll = Mouse.current != null ? Mouse.current.scroll.ReadValue().y : 0f;
+            if (scroll > 0.1f || _nextWeapon.WasPressedThisFrame()) _inventory.Cycle(1);
+            if (scroll < -0.1f || _prevWeapon.WasPressedThisFrame()) _inventory.Cycle(-1);
         }
 
         Vector2 AimDirection()
@@ -91,16 +124,25 @@ namespace JohnCross
             return (world - (Vector2)transform.position).normalized;
         }
 
-        [Rpc(SendTo.Server)]
-        void ShootRpc(Vector2 origin, Vector2 direction)
+        // Server.
+        void OnDied(Health victim, ulong attackerObjectId)
         {
-            if (Time.time < _nextFireServer || !GetComponent<Health>().IsAlive) return;
-            _nextFireServer = Time.time + fireCooldown * 0.9f; // small slack for jitter
+            _inventory.DropAll();
+            StartCoroutine(Respawn());
+        }
 
-            direction = direction.normalized;
-            var bullet = Instantiate(bulletPrefab, origin + direction * muzzleOffset, Quaternion.identity);
-            bullet.Init(OwnerClientId, direction);
-            bullet.NetworkObject.Spawn(destroyWithScene: true);
+        IEnumerator Respawn()
+        {
+            yield return new WaitForSeconds(respawnDelay);
+            RespawnRpc(Arena.RandomSpawnPoint());
+            _inventory.ResetToPrimary();
+            _health.Revive();
+        }
+
+        [Rpc(SendTo.Owner)]
+        void RespawnRpc(Vector2 position)
+        {
+            Teleport(position);
         }
 
         // Called on the owner only; the owner is the NetworkTransform authority.
