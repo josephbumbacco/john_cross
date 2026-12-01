@@ -454,4 +454,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JohnCross.PlayerController
   ShowTopMostFoldoutHeaderGroup: 1
   moveSpeed: 7
+  bodyRadius: 0.35
   respawnDelay: 2

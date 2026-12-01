@@ -36,7 +36,7 @@ namespace JohnCross
             var nm = NetworkManager.Singleton;
             if (nm == null || !nm.IsServer || WeaponDatabase.Get(weaponId) == null) return null;
 
-            var pickup = Instantiate(WeaponDatabase.Instance.pickupPrefab, Arena.Clamp(position), Quaternion.identity);
+            var pickup = Instantiate(WeaponDatabase.Instance.pickupPrefab, position, Quaternion.identity);
             pickup._initialWeaponId = weaponId;
             pickup.NetworkObject.Spawn(destroyWithScene: true);
             return pickup;
@@ -48,7 +48,7 @@ namespace JohnCross
             {
                 float angle = (i / (float)Mathf.Max(1, weaponIds.Count)) * Mathf.PI * 2f + Random.value;
                 var offset = weaponIds.Count == 1 ? Vector2.zero : new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
-                Spawn(weaponIds[i], center + offset);
+                Spawn(weaponIds[i], Dungeon.OnFloor(center + offset, center));
             }
         }
 

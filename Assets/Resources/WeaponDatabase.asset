@@ -15,4 +15,5 @@ MonoBehaviour:
   weapons:
   - {fileID: 11400000, guid: 7d85cdff934a1c64da0daa3b7db88655, type: 2}
   - {fileID: 11400000, guid: 26cf40bbfe71c1d43a5bddbc46985b8b, type: 2}
+  - {fileID: 11400000, guid: b60add220bb35ac469b738351f1c8ebd, type: 2}
   pickupPrefab: {fileID: 397259488327678554, guid: 3d30037567bfe3a4aa9a2994b27b7cfb, type: 3}

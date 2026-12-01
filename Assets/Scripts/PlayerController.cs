@@ -16,6 +16,7 @@ namespace JohnCross
         public static PlayerController Local { get; private set; }
 
         [SerializeField] float moveSpeed = 7f;
+        [SerializeField] float bodyRadius = 0.35f;
         [SerializeField] float respawnDelay = 2f;
 
         InputAction _move;
@@ -62,7 +63,14 @@ namespace JohnCross
             foreach (var action in new[] { _move, _fire, _nextWeapon, _prevWeapon, _interact })
                 action.Enable();
 
-            Teleport(Arena.RandomSpawnPoint());
+            StartCoroutine(TeleportToStartWhenDungeonReady());
+        }
+
+        // The dungeon may arrive just after the player on clients.
+        IEnumerator TeleportToStartWhenDungeonReady()
+        {
+            while (!Dungeon.IsReady) yield return null;
+            Teleport(Dungeon.RandomSpawnPoint());
         }
 
         public override void OnNetworkDespawn()
@@ -81,8 +89,8 @@ namespace JohnCross
             if (!IsSpawned || !IsOwner) return;
 
             Vector2 input = Vector2.ClampMagnitude(_move.ReadValue<Vector2>(), 1f);
-            Vector2 pos = (Vector2)transform.position + input * (moveSpeed * Time.deltaTime);
-            transform.position = Arena.Clamp(pos);
+            if (input.sqrMagnitude > 0f && Dungeon.IsReady)
+                transform.position = Dungeon.Move(transform.position, input * (moveSpeed * Time.deltaTime), bodyRadius);
 
             Vector2 aim = AimDirection();
             if (aim.sqrMagnitude > 0.001f)
@@ -134,7 +142,7 @@ namespace JohnCross
         IEnumerator Respawn()
         {
             yield return new WaitForSeconds(respawnDelay);
-            RespawnRpc(Arena.RandomSpawnPoint());
+            RespawnRpc(Dungeon.RandomSpawnPoint());
             _inventory.ResetToPrimary();
             _health.Revive();
         }

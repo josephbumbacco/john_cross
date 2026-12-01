@@ -38,7 +38,7 @@ namespace JohnCross
             Vector2 pos = (Vector2)transform.position + _direction * (_speed * Time.fixedDeltaTime);
             transform.position = pos;
 
-            if (Time.time >= _despawnAt || !Arena.Contains(pos))
+            if (Time.time >= _despawnAt || !Dungeon.IsWalkable(pos))
             {
                 NetworkObject.Despawn();
                 return;

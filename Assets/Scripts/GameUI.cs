@@ -63,6 +63,12 @@ namespace JohnCross
                 DrawWeapons(local.GetComponent<PlayerInventory>());
             }
 
+            int elites = 0;
+            foreach (var e in Enemy.All) if (e.IsElite) elites++;
+            GUILayout.Label(Enemy.All.Count == 0 && Dungeon.IsReady
+                ? "Dungeon cleared!"
+                : $"Enemies left: {Enemy.All.Count} ({elites} elite)");
+
             GUILayout.Label("Scoreboard");
             foreach (var h in Health.All)
             {

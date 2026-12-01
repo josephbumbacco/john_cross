@@ -148,9 +148,11 @@ namespace JohnCross.EditorTools
                 nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7777);
                 Check(nm.StartHost(), "StartHost failed");
 
-                var wait = Run(Until(() => PlayerController.Local != null && Health.All.Count(h => !h.IsPlayer) == 3, 10, "player and 3 NPCs"));
+                var wait = Run(Until(() => PlayerController.Local != null && Dungeon.IsReady && Enemy.All.Count > 0
+                    && Dungeon.Current.RoomIndexAt(PlayerController.Local.transform.position) == 0, 10, "player in start room and enemies"));
                 while (wait.MoveNext()) yield return wait.Current;
 
+                var layout = Dungeon.Current;
                 var player = PlayerController.Local;
                 var health = player.GetComponent<Health>();
                 var inventory = player.GetComponent<PlayerInventory>();
@@ -159,53 +161,97 @@ namespace JohnCross.EditorTools
                 int pistolId = db.weapons.FindIndex(w => w.name == "Pistol");
                 int swordId = db.weapons.FindIndex(w => w.name == "Sword");
                 Check(pistolId >= 0 && swordId >= 0, "weapon database missing Pistol or Sword");
+                Check(db.weapons.Any(w => w.name == "Shotgun"), "weapon database missing Shotgun");
                 Check(inventory.Slots.Count == 1 && inventory.Slots[0] == pistolId, "player should start with only the pistol");
-                Log("Spawned with pistol; 3 training dummies present.");
 
-                // Ranged attack.
-                combat.TryAttack(Vector2.right);
+                int expectedEnemies = layout.Rooms.Sum(r => r.EnemyCount + (r.HasElite ? 1 : 0));
+                int elites = Enemy.All.Count(e => e.IsElite);
+                Check(layout.Rooms.Count >= 5, $"expected at least 5 rooms, got {layout.Rooms.Count}");
+                Check(layout.StartRoom.EnemyCount == 0 && !layout.StartRoom.HasElite, "start room should be empty");
+                Check(elites >= 1, "expected at least one elite");
+                Check(Enemy.All.Count == expectedEnemies, $"expected {expectedEnemies} enemies, found {Enemy.All.Count}");
+                Log($"Dungeon seed {layout.Seed}: {layout.Rooms.Count} rooms, {Enemy.All.Count} enemies ({elites} elite); player in start room with pistol.");
+
+                // Walls block movement: pushing into a wall for a long time never leaves the floor.
+                Vector2 probe = layout.StartRoom.Center;
+                for (int i = 0; i < 400; i++) probe = layout.Move(probe, new Vector2(-0.25f, 0.1f), 0.35f);
+                Check(layout.IsWalkable(probe, 0.35f), $"movement ended inside a wall at {probe}");
+                Log("Walls block movement.");
+
+                // Ranged attack, aimed across the room so the bullet has space to fly.
+                bool leftHalf = player.transform.position.x < layout.StartRoom.Center.x;
+                combat.TryAttack(leftHalf ? Vector2.right : Vector2.left);
                 wait = Run(Until(() => FindObjectsByType<Bullet>().Length > 0, 2, "bullet"));
                 while (wait.MoveNext()) yield return wait.Current;
                 Log("Pistol fired a bullet.");
 
-                // Equip a sword and kill a dummy with melee.
+                // Equip a sword and kill a regular enemy with melee.
                 Check(inventory.TryAdd(swordId), "could not add sword");
                 inventory.Select(1);
                 Check(inventory.Equipped == db.weapons[swordId], "sword not equipped");
 
-                var dummy = Health.All.First(h => !h.IsPlayer && h.Current.Value == h.Max);
-                player.Teleport((Vector2)dummy.transform.position + Vector2.left);
+                var target = Enemy.All.First(e => !e.IsElite);
+                Vector2 targetPos = target.transform.position;
+                var spot = new[] { Vector2.left, Vector2.right, Vector2.up, Vector2.down }
+                    .Select(d => targetPos + d)
+                    .FirstOrDefault(p => layout.IsWalkable(p, 0.35f) && layout.RoomIndexAt(p) == layout.RoomIndexAt(targetPos));
+                Check(spot != default, "no free tile next to the enemy");
+                player.Teleport(spot);
                 yield return new WaitForSeconds(0.3f);
 
-                // Aim 50 degrees away from the dummy: only inside the arc if it is wider than 100 degrees.
+                // Aim 50 degrees away from the enemy: only inside the arc if it is wider than 100 degrees.
                 var swingArc = player.GetComponentInChildren<SwingArcEffect>();
                 Check(swingArc != null, "player prefab has no SwingArcEffect");
                 int swings = 0;
-                while (dummy.IsAlive && swings < 5)
+                while (target != null && target.Health.IsAlive && swings < 5)
                 {
-                    Vector2 toDummy = ((Vector2)(dummy.transform.position - player.transform.position)).normalized;
-                    combat.TryAttack(Quaternion.Euler(0, 0, 50f) * toDummy);
+                    Vector2 toTarget = ((Vector2)(target.transform.position - player.transform.position)).normalized;
+                    combat.TryAttack(Quaternion.Euler(0, 0, 50f) * toTarget);
                     swings++;
                     yield return null;
                     Check(swingArc.IsPlaying && swingArc.GetComponent<MeshRenderer>().enabled, "swing arc effect not showing");
                     yield return new WaitForSeconds(0.6f);
                 }
-                Check(!dummy.IsAlive, $"dummy still alive after {swings} sword swings (hp {dummy.Current.Value})");
-                Check(swings == 3, $"expected 3 sword swings to kill a dummy, took {swings}");
-                Check(WeaponPickup.All.Any(p => p.WeaponId.Value == swordId), "dummy did not drop a sword");
-                Log("Sword killed a dummy in 3 wide-arc swings (50 degrees off aim) with the arc effect showing; dummy dropped a sword.");
+                Check(swings == 2, $"expected 2 sword swings to kill an enemy, took {swings}");
+                wait = Run(Until(() => !Enemy.All.Contains(target), 1, "enemy despawn"));
+                while (wait.MoveNext()) yield return wait.Current;
+                Check(health.Kills.Value >= 1, "kill was not credited to the player");
+                Log("Sword killed an enemy in 2 wide-arc swings with the arc effect showing; kill credited.");
+
+                // Elites always drop exactly one weapon or potion.
+                var elite = Enemy.All.First(e => e.IsElite);
+                int weaponsBefore = WeaponPickup.All.Count, potionsBefore = HealthPickup.All.Count;
+                elite.Health.TakeDamage(100000, player.NetworkObjectId);
+                int newWeapons = WeaponPickup.All.Count - weaponsBefore, newPotions = HealthPickup.All.Count - potionsBefore;
+                Check(newWeapons + newPotions == 1, $"elite dropped {newWeapons} weapons and {newPotions} potions");
+                string eliteLoot = newWeapons == 1 ? WeaponPickup.All.Last().Weapon.displayName : "a health potion";
+                Log($"Elite dropped {eliteLoot}.");
+
+                // Potions heal a hurt player. Go back to the (enemy-free) start room first.
+                player.Teleport(layout.StartRoom.Center);
+                yield return new WaitForSeconds(0.3f);
+                health.Revive();
+                health.TakeDamage(50, player.NetworkObjectId);
+                int hurt = health.Current.Value;
+                Check(Enemy.All.Count > 0, "no enemy left to spawn a test potion");
+                Enemy.All.First().SpawnPotion(player.transform.position);
+                wait = Run(Until(() => health.Current.Value > hurt, 2, "potion heal"));
+                while (wait.MoveNext()) yield return wait.Current;
+                Log($"Health potion healed {hurt} -> {health.Current.Value}.");
 
                 // Death drops everything.
                 int pickupsBefore = WeaponPickup.All.Count;
-                health.TakeDamage(1000, dummy.NetworkObjectId);
+                health.TakeDamage(1000, elite.NetworkObjectId);
                 Check(!health.IsAlive && inventory.Slots.Count == 0, "player should be dead with empty slots");
                 Check(WeaponPickup.All.Count == pickupsBefore + 2, $"expected 2 dropped weapons, pickups {pickupsBefore} -> {WeaponPickup.All.Count}");
                 Log("Player death dropped pistol and sword.");
 
                 wait = Run(Until(() => health.IsAlive, 5, "player respawn"));
                 while (wait.MoveNext()) yield return wait.Current;
+                yield return new WaitForSeconds(0.2f);
                 Check(inventory.Slots.Count == 1 && inventory.Slots[0] == pistolId, "respawned player should only have the pistol");
-                Log("Respawned with only the pistol.");
+                Check(layout.RoomIndexAt(player.transform.position) == 0, "player should respawn in the start room");
+                Log("Respawned in the start room with only the pistol.");
 
                 // Walk over a sword to pick it up; walking over a pistol (already held) does nothing.
                 var swordPickup = WeaponPickup.All.First(p => p.WeaponId.Value == swordId);

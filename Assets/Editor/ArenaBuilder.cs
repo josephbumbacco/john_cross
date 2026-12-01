@@ -11,7 +11,8 @@ using UnityEngine.Rendering.Universal;
 
 namespace JohnCross.EditorTools
 {
-    // Generates the placeholder sprites, weapon assets, prefabs and the Arena scene.
+    // Generates the placeholder sprites, weapon assets, prefabs and the game scene. The dungeon itself
+    // is generated at runtime from a seed (see DungeonManager).
     // Sprites, prefabs and the scene are overwritten on each run; weapon assets are created once and
     // then left alone so tuning in the Inspector survives. Menu: Tools > john_cross > Build Arena.
     // Headless: -batchmode -quit -executeMethod JohnCross.EditorTools.ArenaBuilder.BuildAll
@@ -36,6 +37,8 @@ namespace JohnCross.EditorTools
                 Directory.CreateDirectory(dir);
 
             var square = MakeSprite("Square", 32, 32, Center, (x, y, w, h) => true);
+            var circle = MakeSprite("Circle", 32, 32, Center, (x, y, w, h) =>
+                new Vector2(x - 15.5f, y - 15.5f).sqrMagnitude <= 16f * 16f);
             var ship = MakeSprite("Ship", 32, 32, Center, (x, y, w, h) =>
             {
                 // Upward-pointing triangle.
@@ -44,11 +47,18 @@ namespace JohnCross.EditorTools
                 return Mathf.Abs(x / (float)(w - 1) - 0.5f) <= halfWidth;
             });
             var pistolSprite = MakeSprite("Pistol", 6, 12, BottomCenter, (x, y, w, h) => y < 4 ? x < 3 : true);
+            var shotgunSprite = MakeSprite("Shotgun", 8, 16, BottomCenter, (x, y, w, h) =>
+                y < 5 ? x >= 2 && x <= 5 : (x <= 2 || x >= 5)); // stock, then two barrels
             var swordSprite = MakeSprite("Sword", 9, 30, BottomCenter, (x, y, w, h) =>
             {
                 if (y < 5) return x == 4;                    // grip
                 if (y < 7) return true;                      // crossguard
                 return x >= 3 && x <= 5 && (y < 29 || x == 4); // blade with a point
+            });
+            var potionSprite = MakeSprite("Potion", 12, 14, Center, (x, y, w, h) =>
+            {
+                if (y >= 10) return x >= 4 && x <= 7;                            // neck
+                return new Vector2(x - 5.5f, y - 5f).sqrMagnitude <= 5.5f * 5.5f; // flask
             });
 
             var pistol = LoadOrCreateWeapon("Pistol", w =>
@@ -72,21 +82,59 @@ namespace JohnCross.EditorTools
                 w.holdOffset = new Vector2(0.35f, 0.15f);
                 w.tint = new Color(0.75f, 0.9f, 1f);
             });
-            if (pistol.sprite == null) pistol.sprite = pistolSprite;
-            if (sword.sprite == null) sword.sprite = swordSprite;
-            EditorUtility.SetDirty(pistol);
-            EditorUtility.SetDirty(sword);
+            var shotgun = LoadOrCreateWeapon("Shotgun", w =>
+            {
+                w.kind = WeaponDefinition.WeaponKind.Ranged;
+                w.cooldown = 0.7f;
+                w.damage = 12;
+                w.projectilesPerShot = 5;
+                w.spreadAngle = 30f;
+                w.projectileSpeed = 16f;
+                w.projectileLifetime = 0.45f;
+                w.holdOffset = new Vector2(0.3f, 0.25f);
+                w.tint = new Color(0.85f, 0.6f, 0.4f);
+            });
+            AssignSpriteIfMissing(pistol, pistolSprite);
+            AssignSpriteIfMissing(sword, swordSprite);
+            AssignSpriteIfMissing(shotgun, shotgunSprite);
 
             var bullet = BuildBulletPrefab(square);
             var pickup = BuildPickupPrefab();
-            var database = BuildDatabase(pickup, pistol, sword);
-            var dummy = BuildDummyPrefab(square, sword);
+            var database = BuildDatabase(pickup, pistol, sword, shotgun);
+            var potion = BuildPotionPrefab(potionSprite);
+            var enemy = BuildEnemyPrefab("Enemy", circle, new Color(0.85f, 0.25f, 0.25f), 0.8f, 60, false, potion, e =>
+            {
+                e.FindProperty("moveSpeed").floatValue = 3f;
+                e.FindProperty("attackRange").floatValue = 0.9f;
+                e.FindProperty("attackCooldown").floatValue = 1f;
+                e.FindProperty("contactDamage").intValue = 10;
+                e.FindProperty("bodyRadius").floatValue = 0.35f;
+                e.FindProperty("weaponDropChance").floatValue = 0f;
+                e.FindProperty("potionDropChance").floatValue = 0.15f;
+            });
+            var elite = BuildEnemyPrefab("EliteEnemy", circle, new Color(1f, 0.75f, 0.2f), 1.5f, 300, true, potion, e =>
+            {
+                e.FindProperty("moveSpeed").floatValue = 2.4f;
+                e.FindProperty("attackRange").floatValue = 1.3f;
+                e.FindProperty("attackCooldown").floatValue = 1.2f;
+                e.FindProperty("contactDamage").intValue = 20;
+                e.FindProperty("bodyRadius").floatValue = 0.6f;
+                // Always drops something: a weapon 60% of the time, otherwise a potion.
+                var loot = e.FindProperty("weaponLoot");
+                loot.arraySize = 2;
+                loot.GetArrayElementAtIndex(0).objectReferenceValue = sword;
+                loot.GetArrayElementAtIndex(1).objectReferenceValue = shotgun;
+                e.FindProperty("weaponDropChance").floatValue = 0.6f;
+                e.FindProperty("potionDropChance").floatValue = 1f;
+            });
+            var dungeon = BuildDungeonPrefab(square, enemy, elite);
             var player = BuildPlayerPrefab(ship, bullet, pistol);
-            RegisterNetworkPrefabs(bullet.gameObject, pickup.gameObject, dummy.gameObject);
-            BuildScene(square, player, dummy);
+            RegisterNetworkPrefabs(bullet.gameObject, pickup.gameObject, potion.gameObject,
+                enemy.gameObject, elite.gameObject, dungeon.gameObject);
+            BuildScene(player, dungeon);
 
             AssetDatabase.SaveAssets();
-            Debug.Log($"[ArenaBuilder] Arena built with {database.weapons.Count} weapons.");
+            Debug.Log($"[ArenaBuilder] Built with {database.weapons.Count} weapons.");
         }
 
         static Sprite MakeSprite(string name, int width, int height, Vector2 pivot, System.Func<int, int, int, int, bool> filled)
@@ -128,6 +176,12 @@ namespace JohnCross.EditorTools
             return weapon;
         }
 
+        static void AssignSpriteIfMissing(WeaponDefinition weapon, Sprite sprite)
+        {
+            if (weapon.sprite == null) weapon.sprite = sprite;
+            EditorUtility.SetDirty(weapon);
+        }
+
         static WeaponDatabase BuildDatabase(WeaponPickup pickup, params WeaponDefinition[] weapons)
         {
             var db = AssetDatabase.LoadAssetAtPath<WeaponDatabase>(DatabasePath);
@@ -167,22 +221,57 @@ namespace JohnCross.EditorTools
             return SavePrefab(go, "WeaponPickup").GetComponent<WeaponPickup>();
         }
 
-        static NetworkObject BuildDummyPrefab(Sprite sprite, WeaponDefinition loot)
+        static HealthPickup BuildPotionPrefab(Sprite sprite)
         {
-            var go = new GameObject("TrainingDummy");
-            go.transform.localScale = new Vector3(0.9f, 0.9f, 1f);
+            var go = new GameObject("HealthPotion");
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
-            sr.color = new Color(0.6f, 0.45f, 0.3f);
+            sr.color = new Color(0.95f, 0.25f, 0.35f);
+            sr.sortingOrder = -1;
             go.AddComponent<NetworkObject>();
-            go.AddComponent<Health>();
-            var dummy = go.AddComponent<TrainingDummy>();
-            var so = new SerializedObject(dummy);
-            var table = so.FindProperty("lootTable");
-            table.arraySize = 1;
-            table.GetArrayElementAtIndex(0).objectReferenceValue = loot;
+            go.AddComponent<HealthPickup>();
+            return SavePrefab(go, "HealthPotion").GetComponent<HealthPickup>();
+        }
+
+        static Enemy BuildEnemyPrefab(string name, Sprite sprite, Color color, float scale, int maxHealth, bool elite,
+            HealthPickup potion, System.Action<SerializedObject> configure)
+        {
+            var go = new GameObject(name);
+            go.transform.localScale = new Vector3(scale, scale, 1f);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.color = color;
+            go.AddComponent<NetworkObject>();
+            var nt = go.AddComponent<NetworkTransform>();
+            nt.AuthorityMode = NetworkTransform.AuthorityModes.Server;
+            Make2D(nt);
+
+            var health = go.AddComponent<Health>();
+            var healthSo = new SerializedObject(health);
+            healthSo.FindProperty("maxHealth").intValue = maxHealth;
+            healthSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var enemy = go.AddComponent<Enemy>();
+            var so = new SerializedObject(enemy);
+            so.FindProperty("isElite").boolValue = elite;
+            so.FindProperty("potionPrefab").objectReferenceValue = potion;
+            configure(so);
             so.ApplyModifiedPropertiesWithoutUndo();
-            return SavePrefab(go, "TrainingDummy").GetComponent<NetworkObject>();
+            return SavePrefab(go, name).GetComponent<Enemy>();
+        }
+
+        static DungeonManager BuildDungeonPrefab(Sprite tileSprite, Enemy enemy, Enemy elite)
+        {
+            var go = new GameObject("Dungeon");
+            go.AddComponent<NetworkObject>();
+            var dungeon = go.AddComponent<DungeonManager>();
+            var so = new SerializedObject(dungeon);
+            so.FindProperty("tileSprite").objectReferenceValue = tileSprite;
+            so.FindProperty("tileMaterial").objectReferenceValue = LoadOrCreateUnlitMaterial("Tiles");
+            so.FindProperty("enemyPrefab").objectReferenceValue = enemy;
+            so.FindProperty("elitePrefab").objectReferenceValue = elite;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return SavePrefab(go, "Dungeon").GetComponent<DungeonManager>();
         }
 
         static GameObject BuildPlayerPrefab(Sprite sprite, Bullet bullet, WeaponDefinition primary)
@@ -229,7 +318,7 @@ namespace JohnCross.EditorTools
             return SavePrefab(go, "Player");
         }
 
-        // Unlit sprite material that tints by vertex colour (used by generated meshes).
+        // Unlit sprite material that tints by vertex colour (used by generated meshes and tilemaps).
         static Material LoadOrCreateUnlitMaterial(string name)
         {
             string path = $"{ArtDir}/{name}.mat";
@@ -264,37 +353,31 @@ namespace JohnCross.EditorTools
                 list = ScriptableObject.CreateInstance<NetworkPrefabsList>();
                 AssetDatabase.CreateAsset(list, PrefabsListPath);
             }
+            // Drop entries whose prefab was deleted.
+            foreach (var stale in list.PrefabList.Where(p => p.Prefab == null).ToList())
+                list.Remove(stale);
             foreach (var prefab in prefabs)
-                if (!list.PrefabList.Any(p => p.Prefab == prefab))
+                if (!list.Contains(prefab))
                     list.Add(new NetworkPrefab { Prefab = prefab });
             EditorUtility.SetDirty(list);
         }
 
-        static void BuildScene(Sprite square, GameObject player, NetworkObject npc)
+        static void BuildScene(GameObject player, DungeonManager dungeon)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
-            camGo.transform.position = new Vector3(0, 0, -10);
+            camGo.transform.position = new Vector3(DungeonLayout.Width / 2f, DungeonLayout.Height / 2f, -10);
             var cam = camGo.AddComponent<Camera>();
             cam.orthographic = true;
-            cam.orthographicSize = 8f;
+            cam.orthographicSize = 6f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.06f, 0.06f, 0.09f);
+            cam.backgroundColor = new Color(0.04f, 0.04f, 0.06f);
             camGo.AddComponent<UniversalAdditionalCameraData>();
             camGo.AddComponent<CameraFollow>();
 
             var light = new GameObject("Global Light 2D").AddComponent<Light2D>();
             light.lightType = Light2D.LightType.Global;
-
-            var size = Arena.HalfSize * 2f;
-            MakeBlock("Floor", square, Vector2.zero, size, new Color(0.16f, 0.17f, 0.2f), -10);
-            const float t = 0.3f;
-            var wall = new Color(0.45f, 0.47f, 0.55f);
-            MakeBlock("Wall N", square, new Vector2(0, Arena.HalfSize.y), new Vector2(size.x + t, t), wall, -5);
-            MakeBlock("Wall S", square, new Vector2(0, -Arena.HalfSize.y), new Vector2(size.x + t, t), wall, -5);
-            MakeBlock("Wall E", square, new Vector2(Arena.HalfSize.x, 0), new Vector2(t, size.y + t), wall, -5);
-            MakeBlock("Wall W", square, new Vector2(-Arena.HalfSize.x, 0), new Vector2(t, size.y + t), wall, -5);
 
             var nmGo = new GameObject("NetworkManager");
             var nm = nmGo.AddComponent<NetworkManager>();
@@ -310,24 +393,13 @@ namespace JohnCross.EditorTools
             var game = new GameObject("Game");
             game.AddComponent<SessionManager>();
             game.AddComponent<GameUI>();
-            var spawner = game.AddComponent<NpcSpawner>();
+            var spawner = game.AddComponent<DungeonSpawner>();
             var spawnerSo = new SerializedObject(spawner);
-            spawnerSo.FindProperty("npcPrefab").objectReferenceValue = npc;
+            spawnerSo.FindProperty("dungeonPrefab").objectReferenceValue = dungeon;
             spawnerSo.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
-        }
-
-        static void MakeBlock(string name, Sprite sprite, Vector2 pos, Vector2 size, Color color, int order)
-        {
-            var go = new GameObject(name);
-            go.transform.position = pos;
-            go.transform.localScale = new Vector3(size.x, size.y, 1f);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = sprite;
-            sr.color = color;
-            sr.sortingOrder = order;
         }
     }
 }

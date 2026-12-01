@@ -73,5 +73,11 @@ namespace JohnCross
         {
             if (IsServer) Current.Value = maxHealth;
         }
+
+        // Server only. Does not revive the dead.
+        public void Heal(int amount)
+        {
+            if (IsServer && IsAlive) Current.Value = Mathf.Min(maxHealth, Current.Value + amount);
+        }
     }
 }
