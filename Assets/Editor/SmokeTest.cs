@@ -178,6 +178,26 @@ namespace JohnCross.EditorTools
                 Check(layout.IsWalkable(probe, 0.35f), $"movement ended inside a wall at {probe}");
                 Log("Walls block movement.");
 
+                // Enemies chase a player in their room, then walk home once the player leaves.
+                var guard = Enemy.All.First(e => !e.IsElite);
+                Vector2 home = guard.Home;
+                var guardRoom = layout.Rooms[layout.RoomIndexAt(home)].Rect;
+                var corners = new[]
+                {
+                    new Vector2(guardRoom.xMin + 1.5f, guardRoom.yMin + 1.5f), new Vector2(guardRoom.xMax - 1.5f, guardRoom.yMin + 1.5f),
+                    new Vector2(guardRoom.xMin + 1.5f, guardRoom.yMax - 1.5f), new Vector2(guardRoom.xMax - 1.5f, guardRoom.yMax - 1.5f),
+                };
+                player.Teleport(corners.OrderByDescending(c => (c - home).sqrMagnitude).First());
+                yield return new WaitForSeconds(1f);
+                float chased = Vector2.Distance(guard.transform.position, home);
+                Check(chased > 0.5f, $"enemy did not chase the player (moved {chased:F2})");
+
+                player.Teleport(layout.StartRoom.Center);
+                wait = Run(Until(() => Vector2.Distance(guard.transform.position, home) < 0.2f, 8, "enemy returning home"));
+                while (wait.MoveNext()) yield return wait.Current;
+                health.Revive();
+                Log($"Enemy chased {chased:F1} tiles, then walked back home after the player left.");
+
                 // Ranged attack, aimed across the room so the bullet has space to fly.
                 bool leftHalf = player.transform.position.x < layout.StartRoom.Center.x;
                 combat.TryAttack(leftHalf ? Vector2.right : Vector2.left);

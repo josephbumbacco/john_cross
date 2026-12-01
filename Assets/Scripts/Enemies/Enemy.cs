@@ -6,7 +6,8 @@ using UnityEngine;
 namespace JohnCross
 {
     // Server-driven enemy that guards one room: it chases the nearest living player inside its room
-    // and hits them on contact. Elites use the same component with tougher stats and better loot.
+    // and hits them on contact, and walks back to where it spawned once no player is in the room.
+    // Elites use the same component with tougher stats and better loot.
     [RequireComponent(typeof(Health))]
     public class Enemy : NetworkBehaviour
     {
@@ -27,6 +28,9 @@ namespace JohnCross
 
         public bool IsElite => isElite;
         public Health Health { get; private set; }
+        public Vector2 Home { get; private set; }
+
+        const float HomeTolerance = 0.1f;
 
         int _roomIndex = -1;
         float _nextAttack;
@@ -43,7 +47,11 @@ namespace JohnCross
         public override void OnNetworkSpawn()
         {
             All.Add(this);
-            if (IsServer) Health.Died += OnDied;
+            if (IsServer)
+            {
+                Home = transform.position;
+                Health.Died += OnDied;
+            }
         }
 
         public override void OnNetworkDespawn()
@@ -56,15 +64,21 @@ namespace JohnCross
         {
             if (!IsServer || !IsSpawned || !Health.IsAlive || !Dungeon.IsReady) return;
 
-            var target = FindTarget();
-            if (target == null) return;
-
             Vector2 pos = transform.position;
+            var target = FindTarget();
+            if (target == null)
+            {
+                // Nobody in the room: walk back to the spawn point.
+                Vector2 toHome = Home - pos;
+                if (toHome.magnitude > HomeTolerance)
+                    MoveToward(pos, toHome, Mathf.Min(moveSpeed * Time.fixedDeltaTime, toHome.magnitude));
+                return;
+            }
+
             Vector2 toTarget = (Vector2)target.transform.position - pos;
             if (toTarget.magnitude > attackRange)
             {
-                var next = Dungeon.Move(pos, toTarget.normalized * (moveSpeed * Time.fixedDeltaTime), bodyRadius);
-                if (Dungeon.Current.RoomIndexAt(next) == _roomIndex) transform.position = next;
+                MoveToward(pos, toTarget, moveSpeed * Time.fixedDeltaTime);
             }
             else if (Time.time >= _nextAttack)
             {
@@ -72,6 +86,13 @@ namespace JohnCross
                 target.TakeDamage(contactDamage, NetworkObjectId);
                 AttackRpc();
             }
+        }
+
+        // Steps toward `direction`, sliding along walls and never leaving this enemy's room.
+        void MoveToward(Vector2 pos, Vector2 direction, float distance)
+        {
+            var next = Dungeon.Move(pos, direction.normalized * distance, bodyRadius);
+            if (Dungeon.Current.RoomIndexAt(next) == _roomIndex) transform.position = next;
         }
 
         // Nearest living player standing inside this enemy's room.
