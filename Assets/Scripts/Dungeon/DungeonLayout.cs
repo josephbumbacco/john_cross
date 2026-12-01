@@ -16,10 +16,13 @@ namespace JohnCross
             public Vector2 Center => Rect.center;
         }
 
-        public const int Width = 64;
-        public const int Height = 48;
+        public const int Width = 120;
+        public const int Height = 90;
         const int TargetRooms = 8;
         const int CorridorWidth = 2;
+        const int MinRoomWidth = 13, MaxRoomWidth = 19;   // exclusive max
+        const int MinRoomHeight = 11, MaxRoomHeight = 16; // exclusive max
+        const int RoomSpacing = 9; // minimum wall tiles between rooms, so hallways are at least this long
 
         public readonly int Seed;
         public readonly List<Room> Rooms = new List<Room>();
@@ -38,13 +41,14 @@ namespace JohnCross
 
         void PlaceRooms(System.Random rng)
         {
-            for (int attempt = 0; attempt < 400 && Rooms.Count < TargetRooms; attempt++)
+            for (int attempt = 0; attempt < 1000 && Rooms.Count < TargetRooms; attempt++)
             {
-                int w = rng.Next(7, 12), h = rng.Next(6, 10);
+                int w = rng.Next(MinRoomWidth, MaxRoomWidth), h = rng.Next(MinRoomHeight, MaxRoomHeight);
                 var rect = new RectInt(rng.Next(2, Width - w - 2), rng.Next(2, Height - h - 2), w, h);
 
-                // Keep at least 3 tiles of wall between rooms.
-                var padded = new RectInt(rect.x - 3, rect.y - 3, rect.width + 6, rect.height + 6);
+                // Keep RoomSpacing tiles of wall between rooms.
+                var padded = new RectInt(rect.x - RoomSpacing, rect.y - RoomSpacing,
+                    rect.width + RoomSpacing * 2, rect.height + RoomSpacing * 2);
                 bool overlaps = false;
                 foreach (var room in Rooms)
                     if (padded.Overlaps(room.Rect)) { overlaps = true; break; }
