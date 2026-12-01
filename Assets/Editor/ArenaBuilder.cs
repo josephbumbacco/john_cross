@@ -67,8 +67,8 @@ namespace JohnCross.EditorTools
                 w.cooldown = 0.5f;
                 w.damage = 45;
                 w.range = 1.6f;
-                w.arcAngle = 110f;
-                w.swingDuration = 0.15f;
+                w.arcAngle = 170f;
+                w.swingDuration = 0.2f;
                 w.holdOffset = new Vector2(0.35f, 0.15f);
                 w.tint = new Color(0.75f, 0.9f, 1f);
             });
@@ -197,6 +197,16 @@ namespace JohnCross.EditorTools
             var heldRenderer = held.AddComponent<SpriteRenderer>();
             heldRenderer.sortingOrder = 2;
 
+            var arcGo = new GameObject("SwingArc");
+            arcGo.transform.SetParent(go.transform, false);
+            arcGo.AddComponent<MeshFilter>();
+            var arcRenderer = arcGo.AddComponent<MeshRenderer>();
+            arcRenderer.sharedMaterial = LoadOrCreateUnlitMaterial("SwingArc");
+            arcRenderer.sortingOrder = 3;
+            arcRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            arcRenderer.receiveShadows = false;
+            var swingArc = arcGo.AddComponent<SwingArcEffect>();
+
             go.AddComponent<NetworkObject>();
             var nt = go.AddComponent<NetworkTransform>();
             nt.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
@@ -212,10 +222,23 @@ namespace JohnCross.EditorTools
             var combatSo = new SerializedObject(combat);
             combatSo.FindProperty("bulletPrefab").objectReferenceValue = bullet;
             combatSo.FindProperty("weaponRenderer").objectReferenceValue = heldRenderer;
+            combatSo.FindProperty("swingArc").objectReferenceValue = swingArc;
             combatSo.ApplyModifiedPropertiesWithoutUndo();
 
             go.AddComponent<PlayerController>();
             return SavePrefab(go, "Player");
+        }
+
+        // Unlit sprite material that tints by vertex colour (used by generated meshes).
+        static Material LoadOrCreateUnlitMaterial(string name)
+        {
+            string path = $"{ArtDir}/{name}.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material != null) return material;
+
+            material = new Material(Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default"));
+            AssetDatabase.CreateAsset(material, path);
+            return material;
         }
 
         static void Make2D(NetworkTransform nt)

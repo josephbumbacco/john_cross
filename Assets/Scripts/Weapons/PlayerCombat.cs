@@ -14,6 +14,7 @@ namespace JohnCross
 
         [SerializeField] Bullet bulletPrefab;
         [SerializeField] SpriteRenderer weaponRenderer;
+        [SerializeField] SwingArcEffect swingArc;
         [SerializeField] float muzzleOffset = 0.7f;
 
         PlayerInventory _inventory;
@@ -122,6 +123,9 @@ namespace JohnCross
 
         void PlaySwing(WeaponDefinition weapon)
         {
+            // The arc's outer edge matches MeleeHit's reach, so the effect shows exactly what can be hit.
+            if (swingArc != null) swingArc.Play(weapon.arcAngle, weapon.range + TargetRadius, weapon.swingDuration);
+
             if (weaponRenderer == null) return;
             if (_swing != null) StopCoroutine(_swing);
             _swing = StartCoroutine(Swing(weapon));

@@ -23,7 +23,7 @@ MonoBehaviour:
   projectilesPerShot: 1
   spreadAngle: 0
   range: 1.6
-  arcAngle: 110
-  swingDuration: 0.15
+  arcAngle: 170
+  swingDuration: 0.2
   holdOffset: {x: 0.35, y: 0.15}
   holdScale: {x: 1, y: 1}
