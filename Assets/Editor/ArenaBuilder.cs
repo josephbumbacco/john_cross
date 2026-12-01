@@ -67,7 +67,7 @@ namespace JohnCross.EditorTools
                 w.cooldown = 0.5f;
                 w.damage = 45;
                 w.range = 1.6f;
-                w.arcAngle = 140f;
+                w.arcAngle = 120f;
                 w.swingDuration = 0.1f;
                 w.holdOffset = new Vector2(0.35f, 0.15f);
                 w.tint = new Color(0.75f, 0.9f, 1f);

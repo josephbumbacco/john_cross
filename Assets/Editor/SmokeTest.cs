@@ -177,14 +177,14 @@ namespace JohnCross.EditorTools
                 player.Teleport((Vector2)dummy.transform.position + Vector2.left);
                 yield return new WaitForSeconds(0.3f);
 
-                // Aim 60 degrees away from the dummy: only inside the arc if it is wider than 120 degrees.
+                // Aim 50 degrees away from the dummy: only inside the arc if it is wider than 100 degrees.
                 var swingArc = player.GetComponentInChildren<SwingArcEffect>();
                 Check(swingArc != null, "player prefab has no SwingArcEffect");
                 int swings = 0;
                 while (dummy.IsAlive && swings < 5)
                 {
                     Vector2 toDummy = ((Vector2)(dummy.transform.position - player.transform.position)).normalized;
-                    combat.TryAttack(Quaternion.Euler(0, 0, 60f) * toDummy);
+                    combat.TryAttack(Quaternion.Euler(0, 0, 50f) * toDummy);
                     swings++;
                     yield return null;
                     Check(swingArc.IsPlaying && swingArc.GetComponent<MeshRenderer>().enabled, "swing arc effect not showing");
@@ -193,7 +193,7 @@ namespace JohnCross.EditorTools
                 Check(!dummy.IsAlive, $"dummy still alive after {swings} sword swings (hp {dummy.Current.Value})");
                 Check(swings == 3, $"expected 3 sword swings to kill a dummy, took {swings}");
                 Check(WeaponPickup.All.Any(p => p.WeaponId.Value == swordId), "dummy did not drop a sword");
-                Log("Sword killed a dummy in 3 wide-arc swings (60 degrees off aim) with the arc effect showing; dummy dropped a sword.");
+                Log("Sword killed a dummy in 3 wide-arc swings (50 degrees off aim) with the arc effect showing; dummy dropped a sword.");
 
                 // Death drops everything.
                 int pickupsBefore = WeaponPickup.All.Count;
